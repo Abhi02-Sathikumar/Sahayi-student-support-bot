@@ -1,15 +1,17 @@
 import streamlit as st
-from huggingface_hub import InferenceClient
+from google import genai
+from google.genai import types
 
 st.set_page_config(page_title="Sahayi", page_icon="🤝")
 
-HF_TOKEN = st.secrets["HF_TOKEN"]
+GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
+client = genai.Client(api_key=GEMINI_API_KEY)
 
-# Tried in order. Non-gated models first so it works even without Llama license access.
+# Tried in order; falls back if a model name is unavailable or rate limited.
 MODELS = [
-    "Qwen/Qwen2.5-7B-Instruct",
-    "meta-llama/Llama-3.1-8B-Instruct",
-    "HuggingFaceTB/SmolLM3-3B",
+    "gemini-3.5-flash",
+    "gemini-3-flash-preview",
+    "gemini-2.5-flash",
 ]
 
 SYSTEM_PROMPT = """You are a calm and supportive student guidance assistant.
@@ -43,26 +45,25 @@ def is_crisis(text: str) -> bool:
 def get_support_response(problem, category):
     """Try each model until one works. Returns (reply, errors_list)."""
     errors = []
-    messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {
-            "role": "user",
-            "content": f"Category: {category}\n\nStudent problem:\n{problem}",
-        },
-    ]
+    contents = f"Category: {category}\n\nStudent problem:\n{problem}"
 
     for model in MODELS:
         try:
-            client = InferenceClient(model=model, token=HF_TOKEN)
-            response = client.chat_completion(
-                messages=messages,
-                max_tokens=250,
-                temperature=0.6,
+            response = client.models.generate_content(
+                model=model,
+                contents=contents,
+                config=types.GenerateContentConfig(
+                    system_instruction=SYSTEM_PROMPT,
+                    max_output_tokens=600,
+                    temperature=0.6,
+                ),
             )
-            return response.choices[0].message.content.strip(), errors
+            if response.text:
+                return response.text.strip(), errors
+            errors.append(f"{model} -> empty response (possibly blocked by safety filters)")
         except Exception as e:
-            status = getattr(getattr(e, "response", None), "status_code", None)
-            errors.append(f"{model} -> {type(e).__name__} (status: {status}): {str(e)[:200]}")
+            code = getattr(e, "code", None)
+            errors.append(f"{model} -> {type(e).__name__} (code: {code}): {str(e)[:200]}")
 
     return None, errors
 
