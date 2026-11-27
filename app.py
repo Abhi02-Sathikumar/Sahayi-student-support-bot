@@ -1,17 +1,14 @@
 import streamlit as st
 from huggingface_hub import InferenceClient
 
-
 st.set_page_config(page_title="Sahayi", page_icon="🤝")
-
 
 HF_TOKEN = st.secrets["HF_TOKEN"]
 
 client = InferenceClient(
-    "meta-llama/Meta-Llama-3-8B",
-    token=HF_TOKEN
+    model="meta-llama/Llama-3.1-8B-Instruct",  # Instruct model with a provider
+    token=HF_TOKEN,
 )
-
 
 st.title("🤝 Sahayi – Student Support Bot")
 st.markdown(
@@ -26,20 +23,16 @@ category = st.selectbox(
         "Career Confusion",
         "Time Management",
         "Social / Communication Issues",
-        "Something Else"
-    ]
+        "Something Else",
+    ],
 )
-
 
 user_input = st.text_area(
     "Describe your problem",
-    placeholder="Example: I am worried about my exams."
+    placeholder="Example: I am worried about my exams.",
 )
 
-
-def get_support_response(problem, category):
-    prompt = f"""
-You are a calm and supportive student guidance assistant.
+SYSTEM_PROMPT = """You are a calm and supportive student guidance assistant.
 
 Rules:
 - Do NOT act as a therapist or doctor.
@@ -47,39 +40,33 @@ Rules:
 - Do NOT suggest any medical remedies.
 - Be practical, respectful, and encouraging.
 - Suggest ONE simple next step.
+- Keep the reply under 150 words."""
 
-Category: {category}
 
-Student problem:
-{problem}
-
-Response:
-"""
-
-    response = client.text_generation(
-        prompt,
-        max_new_tokens=250,
-        temperature=0.6
+def get_support_response(problem, category):
+    response = client.chat_completion(
+        messages=[
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": f"Category: {category}\n\nStudent problem:\n{problem}"},
+        ],
+        max_tokens=250,
+        temperature=0.6,
     )
-
-    if isinstance(response, str):
-        return response.strip()
-    elif isinstance(response, dict) and "generated_text" in response:
-        return response["generated_text"].strip()
-    else:
-        return str(response)
+    return response.choices[0].message.content.strip()
 
 
 if st.button("Get Guidance"):
     if user_input.strip():
         with st.spinner("Thinking..."):
-            reply = get_support_response(user_input, category)
-            st.success("My friend, Here’s a suggestion for you:")
-            st.write(reply)
+            try:
+                reply = get_support_response(user_input, category)
+                st.success("My friend, here's a suggestion for you:")
+                st.write(reply)
+            except Exception as e:
+                st.error("Sorry, I couldn't get a response right now. Please try again in a moment.")
+                st.caption(f"Details: {type(e).__name__}")
     else:
-        st.warning("Friend, Don't Hesitate! ")
-
-
+        st.warning("Friend, don't hesitate! Tell me what's on your mind.")
 
 st.markdown("---")
 st.caption(
